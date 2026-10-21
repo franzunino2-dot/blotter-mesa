@@ -1019,7 +1019,7 @@ function renderRueda() {
   const neto = bruto - comProd;
   document.getElementById('r-bruto').innerHTML = fmtPnl(bruto,true,'pnl-pos')||'—';
   document.getElementById('r-bruto-sub').textContent = pares.length+' operaciones · col O';
-  document.getElementById('r-comprod').innerHTML = fmtPnl(comProd,true,'pnl-pos')||'—';
+  document.getElementById('r-comprod').innerHTML = Math.round(comProd) ? `<span class="pnl-neg">-$${Math.round(comProd).toLocaleString('es-AR')}</span>` : '—';
   document.getElementById('r-comprod-sub').textContent = 'empleados: fijo+var · externos: col Q · otras com.';
   document.getElementById('r-neto').innerHTML = fmtPnl(neto,true)||'—';
   document.getElementById('r-neto').className = 'metric-value '+(neto>=0?'green':'red');
@@ -1233,7 +1233,7 @@ function renderProductores() {
   const totalGlobal = listaProductores.reduce((s,p)=>s+Object.values(p.porMes).reduce((a,m)=>a+m.comTotal,0),0);
   document.getElementById('prod-total').innerHTML = fmtPnl(totalGlobal,true,'pnl-pos')||'—';
   const comPagadaProductores = calcComProductores(pares,hb) + otrasCom.reduce((s,o)=>s+o.total,0);
-  document.getElementById('prod-compagada').innerHTML = fmtPnl(comPagadaProductores,true,'pnl-pos')||'—';
+  document.getElementById('prod-compagada').innerHTML = Math.round(comPagadaProductores) ? `<span class="pnl-neg">-$${Math.round(comPagadaProductores).toLocaleString('es-AR')}</span>` : '—';
   document.getElementById('prod-neto-mesa').innerHTML = fmtPnl(totalGlobal-comPagadaProductores,true,'pnl-pos')||'—';
   document.getElementById('prod-unicos').textContent = listaProductores.length||'—';
   let html = '';
