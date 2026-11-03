@@ -436,7 +436,8 @@ const SUELDOS_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR1vZtlPJY7
 const GASTOS_URL  = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR1vZtlPJY7bvAwTEwCjNArY1fbxaNTlGarL3-pTmWtxgVV5pc9-jvT1WpoReFkMc_tF95UVTus_Uv_/pub?gid=718317066&single=true&output=csv';
 const POSI_URL    = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSiH3r_gVOEoDxd-VJ1WsLt9_KTvlJ8KovCJtPgjfk_n3tT4ZptOmv5AO7tXHsM69ki_IqlIWluHCrs/pub?gid=1670934243&single=true&output=csv';
 const CAUCION_CAP_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRACeJLMkhA35YTcz24kL9EsL1vLWFLJlnu_PWiFQKlp6nbrBfXnegq3fKaGpq8RlydvcL6217Ql3Oi/pub?gid=12153366&single=true&output=csv';
-const FACTURACION_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR1vZtlPJY7bvAwTEwCjNArY1fbxaNTlGarL3-pTmWtxgVV5pc9-jvT1WpoReFkMc_tF95UVTus_Uv_/pub?gid=1570448033&single=true&output=csv';
+const INTERESES_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR1vZtlPJY7bvAwTEwCjNArY1fbxaNTlGarL3-pTmWtxgVV5pc9-jvT1WpoReFkMc_tF95UVTus_Uv_/pub?gid=1304245389&single=true&output=csv';
+const FACTURACION_URL ='https://docs.google.com/spreadsheets/d/e/2PACX-1vR1vZtlPJY7bvAwTEwCjNArY1fbxaNTlGarL3-pTmWtxgVV5pc9-jvT1WpoReFkMc_tF95UVTus_Uv_/pub?gid=1570448033&single=true&output=csv';
 
 const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 const I = {sec:0,mer:1,plz:2,op:3,esp:4,mon:5,pre:6,vn:7,mto:8,com:9,cli:10,pro:11,pyl:12,cpro:13};
@@ -749,11 +750,33 @@ function checkAuth() {
 
 // ─── FACTURACIÓN ─────────────────────────────────────────────────────────────
 async function loadFacturacion() {
+  let textFac = '', textInt = '';
   try {
     const r = await fetch(FACTURACION_URL + '&t=' + Date.now(), {mode:'cors', cache:'no-store'});
-    if (!r.ok) return;
-    parseFacturacion(await r.text());
+    if (r.ok) textFac = await r.text();
   } catch(e) { console.warn('Facturación:', e); }
+  try {
+    const r = await fetch(INTERESES_URL + '&t=' + Date.now(), {mode:'cors', cache:'no-store'});
+    if (r.ok) textInt = await r.text();
+  } catch(e) { console.warn('Intereses bancarios:', e); }
+  if (!textFac && !textInt) return;
+  parseFacturacion(textFac);
+  parseIntereses(textInt);
+}
+function parseIntereses(text) {
+  if (!text) return;
+  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  // headers: Cuenta, Fecha, Column1, Concepto, Debe, Haber
+  for (let i = 1; i < lines.length; i++) {
+    const cols = parseCSVLine(lines[i]);
+    const parts = (cols[1]||'').trim().split('/');
+    if (parts.length !== 3) continue;
+    const anio = parts[2].length === 2 ? '20'+parts[2] : parts[2];
+    const fecha = pad2(parseInt(parts[0]))+'/'+pad2(parseInt(parts[1]))+'/'+anio;
+    const total = parseMonto(cols[5]||'');
+    if (!total) continue;
+    facturacionRows.push({fecha, cliente:'Banco', concepto:'Intereses bancarios', descripcion:(cols[3]||'').trim(), neto:total, iva:0, total});
+  }
 }
 function parseFacturacion(text) {
   facturacionRows = [];
