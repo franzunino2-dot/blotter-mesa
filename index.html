@@ -363,27 +363,7 @@ tbody td{padding:6px 8px;font-size:11px;color:#a0aec0}
 
   <!-- POSICION -->
   <div id="view-posi" style="display:none">
-    <div class="section-label">Resumen posición cartera propia — valuada en dólares MEP</div>
-    <div class="table-wrap">
-      <table style="min-width:520px">
-        <thead><tr><th>Concepto</th><th>Detalle</th><th class="tr">Monto actual</th><th class="tr">% del total</th><th class="tr">Resultado</th></tr></thead>
-        <tbody id="posi-cartera-tbody"></tbody>
-      </table>
-    </div>
-    <div class="section-label">Trading Book</div>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th></th><th>Especie</th><th class="tr">VN</th><th class="tr">Px Entrada</th><th class="tr">Monto</th><th class="tr">Px Hoy</th><th class="tr">Posición</th><th class="tr">P&L</th><th class="tr">%</th></tr></thead>
-        <tbody id="posi-trading-tbody"></tbody>
-      </table>
-    </div>
-    <div class="section-label" style="margin-top:8px">Propietary Book</div>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th></th><th>Especie</th><th class="tr">VN</th><th class="tr">Px Entrada</th><th class="tr">Monto</th><th class="tr">Px Hoy</th><th class="tr">Posición</th><th class="tr">P&L</th><th class="tr">%</th></tr></thead>
-        <tbody id="posi-prop-tbody"></tbody>
-      </table>
-    </div>
+    <div id="posi-cartera"><div class="empty-state">Cargando posición...</div></div>
   </div>
 
   <!-- GASTOS -->
@@ -469,7 +449,7 @@ let sueldosFijos = {};
 let gastosPorMes = {}, gastosDetalle = {}, gastosGrupos = [];
 let retirosSocios = [], otrasComisiones = [];
 let caucionCapData = [], caucionCapFecha = '';
-let posiTradingBook = [], posiPropietary = [], posiCartera = [];
+let posiCartera = [], posiMep = 0;
 let allOps = {}, allTotals = {}, allHB = {}, allBrutos = {};
 let facturacionRows = [];
 let rangeStart = null, rangeEnd = null, pickStep = 0;
@@ -622,50 +602,31 @@ async function loadPosi() {
   } catch(e) { console.warn('Posi:', e); }
 }
 function parsePosi(text) {
-  posiTradingBook = []; posiPropietary = []; posiCartera = [];
+  posiCartera = []; posiMep = 0;
   const lines = text.split('\n').map(l => l.trim());
   const parsed = lines.map(l => parseCSVLine(l));
-  let modo = '';
-  let cabCartera = null;
+  let enCartera = false;
+  let cab = null;
   for (let i = 0; i < parsed.length; i++) {
     const row = parsed[i];
     const joined = row.join('').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-    if (joined.includes('resumen posicion cartera')) { modo = 'cartera'; cabCartera = null; continue; }
-    if (modo === 'cartera') {
-      const concepto = (row[1]||'').trim();
-      if (normalizar(concepto) === 'concepto') {
-        const hdr = row.map(c => normalizar(c).replace(/\s/g,''));
-        cabCartera = {detalle:(row[2]||'').trim(), idxMonto:hdr.indexOf('montoactual'), idxRes:hdr.indexOf('resultado')};
-      } else if (concepto && cabCartera && cabCartera.idxMonto >= 0) {
-        posiCartera.push({
-          concepto,
-          detalleLabel: cabCartera.detalle,
-          detalle: parseMonto(row[2]||''),
-          monto: parseMonto(row[cabCartera.idxMonto]||''),
-          resultado: cabCartera.idxRes >= 0 && (row[cabCartera.idxRes]||'').trim() ? parseMonto(row[cabCartera.idxRes]) : null
-        });
-        cabCartera = null;
-      }
-      continue;
+    if (joined.includes('resumen posicion cartera')) { enCartera = true; cab = null; continue; }
+    if (!enCartera) continue;
+    const concepto = (row[1]||'').trim();
+    if (normalizar(concepto) === 'concepto') {
+      const hdr = row.map(c => normalizar(c).replace(/\s/g,''));
+      cab = {detalle:(row[2]||'').trim(), idxMonto:hdr.indexOf('montoactual'), idxRes:hdr.indexOf('resultado'), idxMep:hdr.indexOf('mepactual')};
+    } else if (concepto && cab && cab.idxMonto >= 0) {
+      if (cab.idxMep >= 0 && !posiMep) posiMep = parseMonto(row[cab.idxMep]||'');
+      posiCartera.push({
+        concepto,
+        detalleLabel: cab.detalle,
+        detalle: parseMonto(row[2]||''),
+        monto: parseMonto(row[cab.idxMonto]||''),
+        resultado: cab.idxRes >= 0 && (row[cab.idxRes]||'').trim() ? parseMonto(row[cab.idxRes]) : null
+      });
+      cab = null;
     }
-    if (joined.includes('trading book')) { modo = 'trading'; continue; }
-    if (joined.includes('propietary book') || joined.includes('proprietary book')) { modo = 'propietary'; continue; }
-    if (!modo) continue;
-    const label = (row[0]||'').trim();
-    const especie = (row[1]||'').trim();
-    const esTotal = normalizar(label+row[2]+row[3]).includes('total');
-    if (!especie && !esTotal) continue;
-    if (especie.toLowerCase() === 'especie') continue;
-    const vn = parseMonto(row[5]||'');
-    const monto = parseMonto(row[6]||'');
-    const costoTotal = parseMonto(row[9]||'');
-    const posicion = parseMonto(row[11]||'');
-    const pnl = parseMonto(row[12]||'');
-    if (!vn && !posicion && !pnl && !monto && !costoTotal) continue;
-    const obj = {label, especie, precioEntrada:(row[4]||'').trim(), vn, monto,
-      pxHoy:(row[10]||'').trim(), posicion, pnl, pct:(row[13]||'').trim(), esTotal};
-    if (modo === 'trading') posiTradingBook.push(obj);
-    else posiPropietary.push(obj);
   }
 }
 
@@ -1468,48 +1429,61 @@ function renderCauciones() {
 }
 
 // ─── RENDER POSICION ──────────────────────────────────────────────────────────
+const POSI_COLORES = ['#60a5fa','#a78bfa','#34d399','#fbbf24','#f472b6','#22d3ee','#fb923c','#94a3b8'];
 function renderPosi() {
-  function buildRows(data) {
-    if (!data.length) return '<tr><td colspan="9" style="text-align:center;padding:24px;color:#2d3748">Sin datos</td></tr>';
-    let html = '';
-    data.forEach(r => {
-      const pnlColor = r.pnl>0?'#4ade80':r.pnl<0?'#f87171':'#4a5568';
-      const isTotal = r.esTotal;
-      html += `<tr style="${isTotal?'background:#111420;border-top:0.5px solid #2d3748':''}">
-        <td style="${isTotal?'font-size:9px;color:#2d3748;text-transform:uppercase;letter-spacing:.04em':'color:#4a5568;font-size:10px'}">${isTotal?'TOTAL':r.label||''}</td>
-        <td>${r.especie?'<span class="especie">'+r.especie+'</span>':''}</td>
-        <td class="tr" style="color:#a0aec0;font-family:monospace">${r.vn?fmtInt(r.vn):'—'}</td>
-        <td class="tr" style="color:#4a5568">${r.precioEntrada||'—'}</td>
-        <td class="tr" style="color:#a0aec0;font-family:monospace">${r.monto?'$'+fmtInt(r.monto):'—'}</td>
-        <td class="tr" style="color:#60a5fa">${r.pxHoy||'—'}</td>
-        <td class="tr" style="color:#e2e8f0;font-family:monospace;font-weight:${isTotal?600:400}">${r.posicion?'$'+fmtInt(r.posicion):'—'}</td>
-        <td class="tr" style="color:${pnlColor};font-family:monospace;font-weight:${isTotal?600:400}">${r.pnl?(r.pnl>0?'+':'')+fmtPnl(r.pnl,true):'—'}</td>
-        <td class="tr" style="color:${pnlColor};font-weight:500">${r.pct||'—'}</td>
-      </tr>`;
-    });
-    return html;
-  }
-  const fmtUsd = v => 'US$' + Math.abs(v).toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
-  const totalCartera = posiCartera.reduce((s,r)=>s+r.monto,0);
-  let carteraHtml = '';
-  posiCartera.forEach(r => {
-    const resColor = r.resultado>0?'#4ade80':r.resultado<0?'#f87171':'#4a5568';
-    const resTxt = r.resultado===null ? '—' : (r.resultado>0?'+':r.resultado<0?'-':'') + fmtUsd(r.resultado);
-    carteraHtml += `<tr>
-      <td><span class="especie">${r.concepto}</span></td>
-      <td style="color:#4a5568;font-size:10px">${r.detalleLabel?r.detalleLabel+' ':''}<span style="font-family:monospace;color:#a0aec0">${r.detalle?fmtInt(r.detalle):'—'}</span></td>
-      <td class="tr" style="color:#e2e8f0;font-family:monospace">${fmtUsd(r.monto)}</td>
-      <td class="tr" style="color:#60a5fa;font-family:monospace">${totalCartera?(r.monto/totalCartera*100).toFixed(1).replace('.',',')+'%':'—'}</td>
-      <td class="tr" style="color:${resColor};font-family:monospace">${resTxt}</td>
-    </tr>`;
-  });
-  if (posiCartera.length) carteraHtml += `<tr style="background:#0c1628;border-top:0.5px solid #378ADD">
-      <td colspan="2" style="font-size:11px;font-weight:600;color:#60a5fa;text-transform:uppercase;letter-spacing:.04em">Total posición actual</td>
-      <td class="tr" style="font-size:15px;font-weight:700;font-family:monospace;color:#60a5fa">${fmtUsd(totalCartera)}</td>
-      <td class="tr" style="color:#60a5fa;font-family:monospace">100%</td><td></td></tr>`;
-  document.getElementById('posi-cartera-tbody').innerHTML = carteraHtml || '<tr><td colspan="5" style="text-align:center;padding:24px;color:#2d3748">Sin datos</td></tr>';
-  document.getElementById('posi-trading-tbody').innerHTML = buildRows(posiTradingBook);
-  document.getElementById('posi-prop-tbody').innerHTML = buildRows(posiPropietary);
+  const el = document.getElementById('posi-cartera');
+  if (!posiCartera.length) { el.innerHTML = '<div class="empty-state">Sin datos de posición</div>'; return; }
+  const usd = (v, dec) => 'US$' + Math.abs(v).toLocaleString('es-AR', {minimumFractionDigits:dec, maximumFractionDigits:dec});
+  const pctTxt = v => v.toFixed(1).replace('.', ',') + '%';
+  const items = posiCartera.map(r => ({...r})).sort((a,b) => b.monto - a.monto);
+  const total = items.reduce((s,r) => s + r.monto, 0);
+  const conResultado = items.filter(r => r.resultado !== null);
+  const resTotal = conResultado.reduce((s,r) => s + r.resultado, 0);
+  items.forEach((r,i) => { r.color = POSI_COLORES[i % POSI_COLORES.length]; r.pct = total ? r.monto/total*100 : 0; });
+  const entero = Math.trunc(total).toLocaleString('es-AR');
+  const cent = (Math.abs(total) % 1).toFixed(2).slice(1).replace('.', ',');
+  const resColor = resTotal > 0 ? '#4ade80' : resTotal < 0 ? '#f87171' : '#94a3b8';
+  const resSigno = resTotal > 0 ? '+' : resTotal < 0 ? '−' : '';
+
+  const hero = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:14px">
+    <div style="background:linear-gradient(135deg,#0c1628,#111420);border:0.5px solid #378ADD;border-radius:10px;padding:22px 24px">
+      <div style="font-size:12px;color:#60a5fa;text-transform:uppercase;letter-spacing:.08em;font-weight:600;margin-bottom:10px">Posición actual · cartera propia</div>
+      <div style="font-family:monospace;color:#e2e8f0;line-height:1"><span style="font-size:16px;color:#60a5fa;font-weight:600">US$</span> <span style="font-size:clamp(34px,7vw,44px);font-weight:700">${entero}</span><span style="font-size:22px;color:#4a5568">${cent}</span></div>
+      <div style="font-size:13px;color:#a0aec0;margin-top:12px">${items.length} posiciones${posiMep ? ' · valuada a dólar MEP $' + posiMep.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2}) : ''}</div>
+    </div>
+    <div style="background:#111420;border:0.5px solid #1e2330;border-radius:10px;padding:22px 24px">
+      <div style="font-size:12px;color:#a0aec0;text-transform:uppercase;letter-spacing:.08em;font-weight:600;margin-bottom:10px">Resultado acumulado</div>
+      <div style="font-family:monospace;color:${resColor};line-height:1"><span style="font-size:clamp(24px,5.5vw,34px);font-weight:700;overflow-wrap:anywhere">${resSigno}${usd(resTotal,2)}</span></div>
+      <div style="font-size:13px;color:#a0aec0;margin-top:12px">${conResultado.map(r => r.concepto).join(' + ') || 'sin resultados cargados'}</div>
+    </div>
+  </div>`;
+
+  const barra = `<div style="background:#111420;border:0.5px solid #1e2330;border-radius:10px;padding:18px 20px;margin-bottom:14px">
+    <div style="font-size:12px;color:#a0aec0;text-transform:uppercase;letter-spacing:.08em;font-weight:600;margin-bottom:12px">Composición de la cartera</div>
+    <div style="display:flex;height:16px;border-radius:8px;overflow:hidden;background:#1e2330">${items.map(r => `<div title="${r.concepto} ${pctTxt(r.pct)}" style="width:${r.pct}%;background:${r.color}"></div>`).join('')}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:14px">${items.map(r => `<span style="display:inline-flex;align-items:center;gap:7px;font-size:13px;color:#e2e8f0"><span style="width:10px;height:10px;border-radius:3px;background:${r.color};display:inline-block"></span>${r.concepto} <span style="color:#a0aec0;font-family:monospace">${pctTxt(r.pct)}</span></span>`).join('')}</div>
+  </div>`;
+
+  const cards = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px">${items.map(r => {
+    const rc = r.resultado > 0 ? '#4ade80' : r.resultado < 0 ? '#f87171' : '#94a3b8';
+    const rBg = r.resultado > 0 ? '#0a1f12' : r.resultado < 0 ? '#2a0f12' : '#161a22';
+    const rTxt = r.resultado === null ? '' : `<span style="font-size:13px;font-weight:600;color:${rc};background:${rBg};border:0.5px solid ${rc}40;border-radius:6px;padding:4px 10px;font-family:monospace">${r.resultado > 0 ? '▲ +' : r.resultado < 0 ? '▼ −' : ''}${usd(r.resultado,2)}</span>`;
+    return `<div style="background:#111420;border:0.5px solid #1e2330;border-left:4px solid ${r.color};border-radius:10px;padding:18px 20px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px">
+        <span style="font-size:18px;font-weight:700;color:#e2e8f0;font-family:monospace">${r.concepto}</span>
+        <span style="font-size:13px;color:${r.color};font-weight:600;font-family:monospace">${pctTxt(r.pct)}</span>
+      </div>
+      <div style="font-size:28px;font-weight:700;font-family:monospace;color:#e2e8f0;line-height:1">${usd(r.monto,2)}</div>
+      <div style="font-size:11px;color:#4a5568;text-transform:uppercase;letter-spacing:.06em;margin-top:6px">monto actual</div>
+      <div style="height:6px;border-radius:3px;background:#1e2330;margin:14px 0"><div style="height:100%;width:${r.pct}%;background:${r.color};border-radius:3px"></div></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:28px">
+        <span style="font-size:13px;color:#a0aec0">${r.detalleLabel ? r.detalleLabel + ' ' : ''}<span style="color:#e2e8f0;font-family:monospace;font-weight:500">${r.detalle ? fmtInt(r.detalle) : '—'}</span></span>
+        ${rTxt}
+      </div>
+    </div>`;
+  }).join('')}</div>`;
+
+  el.innerHTML = hero + barra + cards;
 }
 
 // ─── RENDER GASTOS ────────────────────────────────────────────────────────────
