@@ -117,12 +117,16 @@ function getBlotterData() {
       }
     }
 
+    // Posición de la cartera propia del día
+    const posicion = leerPosicion(data);
+
     // Leer operaciones
     const SECCIONES = ['pase', 'contado inmediato', 't+1'];
     let seccionActual = 'pase';
     const rows = [];
+    const finOps = posicion.inicio >= 0 ? posicion.inicio : data.length;
 
-    for (let i = headerRow + 1; i < data.length; i++) {
+    for (let i = headerRow + 1; i < finOps; i++) {
       const row = data[i];
       for (const sec of SECCIONES) {
         if (normalizar(row.join('')).includes(sec) && row.filter(c => c !== '').length <= 3) {
@@ -163,13 +167,14 @@ function getBlotterData() {
       ]);
     }
 
-    if (rows.length > 0 || hbRows.length > 0) {
+    if (rows.length > 0 || hbRows.length > 0 || posicion.items.length > 0) {
       result.push({
         fecha,
         ops: rows,
         totalDia,
         hb: hbRows,
-        comisionTotalBruta
+        comisionTotalBruta,
+        posicion: { mep: posicion.mep, canje: posicion.canje, items: posicion.items }
       });
     }
   });
@@ -208,6 +213,73 @@ function getBlotterJSON() {
     outputSheet.getRange(fila, 5).setValue(JSON.stringify(d.hb));
     outputSheet.getRange(fila, 6).setValue(d.comisionTotalBruta);
   });
+}
+
+// Convierte un valor de celda a número (acepta números, "$492,097.35", "35.400%", "-$68,103.16")
+function aNumero(v) {
+  if (typeof v === 'number') return v;
+  const sPct = String(v === null || v === undefined ? '' : v);
+  if (sPct.indexOf('%') >= 0) return (parseFloat(sPct.replace(/[%,$\s]/g, '')) || 0) / 100;
+  let c = sPct.replace(/[$\s"]/g, '').trim();
+  if (!c) return 0;
+  const hasComa = c.includes(','), hasPunto = c.includes('.');
+  if (hasComa && hasPunto) {
+    c = c.lastIndexOf('.') > c.lastIndexOf(',') ? c.replace(/,/g, '') : c.replace(/\./g, '').replace(',', '.');
+  } else if (hasComa) {
+    c = c.split(',').pop().length <= 2 ? c.replace(',', '.') : c.replace(/,/g, '');
+  } else if (hasPunto) {
+    if (c.split('.').pop().length > 2) c = c.replace(/\./g, '');
+  }
+  return parseFloat(c) || 0;
+}
+
+// Busca "POSICION CARTERA PROPIA" (con o sin "RESUMEN") y lee cada bloque: fila "Concepto" (encabezados) + fila siguiente (datos).
+// MEP y canje del día: celdas sueltas "MEP" / "CANJE" con el valor al lado; si no están, se toman de "mep actual" y de la columna "canje".
+function leerPosicion(data) {
+  const res = { inicio: -1, mep: 0, canje: 0, items: [] };
+  for (let i = 0; i < data.length; i++) {
+    if (normalizar(data[i].join('')).includes('posicion cartera propia')) { res.inicio = i; break; }
+  }
+  if (res.inicio < 0) return res;
+  let cab = null;
+  let mepSuelto = 0, canjeSuelto = 0, mepBloque = 0, canjeBloque = 0;
+  for (let i = res.inicio + 1; i < data.length; i++) {
+    const row = data[i];
+    const hdr = row.map(c => normalizar(String(c)).replace(/\s/g, ''));
+    const cIdx = hdr.indexOf('concepto');
+    if (cIdx >= 0) {
+      cab = {
+        c: cIdx,
+        detalle: String(row[cIdx + 1] || '').trim(),
+        monto: hdr.indexOf('montoactual'),
+        resultado: hdr.indexOf('resultado'),
+        mep: hdr.indexOf('mepactual'),
+        canje: hdr.indexOf('canje')
+      };
+      continue;
+    }
+    for (let k = 0; k < hdr.length - 1; k++) {
+      if (hdr[k] === 'mep' && !mepSuelto) mepSuelto = aNumero(row[k + 1]);
+      if (hdr[k] === 'canje' && !canjeSuelto) canjeSuelto = aNumero(row[k + 1]);
+    }
+    if (!cab || cab.monto < 0) continue;
+    const concepto = String(row[cab.c] || '').trim();
+    if (!concepto) continue;
+    if (cab.mep >= 0 && !mepBloque) mepBloque = aNumero(row[cab.mep]);
+    if (cab.canje >= 0 && !canjeBloque) canjeBloque = aNumero(row[cab.canje]);
+    const resRaw = cab.resultado >= 0 ? row[cab.resultado] : '';
+    res.items.push({
+      concepto: concepto,
+      detalleLabel: cab.detalle,
+      detalle: aNumero(row[cab.c + 1]),
+      monto: aNumero(row[cab.monto]),
+      resultado: (resRaw === '' || resRaw === null || resRaw === undefined) ? null : aNumero(resRaw)
+    });
+    cab = null;
+  }
+  res.mep = mepSuelto || mepBloque;
+  res.canje = canjeSuelto || canjeBloque;
+  return res;
 }
 
 function pad2(n) { return String(n).padStart(2, '0'); }
